@@ -1,0 +1,25 @@
+# Windows UI Automation & Window Management
+pywinauto>=0.6.8
+pywin32>=306
+
+# Screen Capture & Image Processing
+mss>=9.0.1
+opencv-python>=4.9.0.80
+numpy>=1.26.0
+Pillow>=10.3.0
+
+# Chinese OCR (Default: RapidOCR + ONNX Runtime, supports Python 3.10 ~ 3.13)
+rapidocr>=2.0.0
+onnxruntime>=1.19.0
+
+# Optional: PaddleOCR (uncomment if you prefer PaddleOCR and set ocr.engine: paddleocr in config.yaml)
+# paddlepaddle>=2.6.0
+# paddleocr>=2.7.3
+
+# Configuration & Timezone Data (Required on Windows for zoneinfo Asia/Shanghai)
+PyYAML>=6.0.1
+tzdata>=2024.1
+
+# Optional: Notifications (Webhook) & NTP Clock Check
+requests>=2.31.0
+ntplib>=0.4.0
