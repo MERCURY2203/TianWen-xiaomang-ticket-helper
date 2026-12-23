@@ -70,8 +70,16 @@ if (Test-Path $VenvPython) {
     $PythonExe = $cmd.Source
 }
 
-# 将北京时间（UTC+8）换算为当前电脑本地时间（如 PST UTC-8）
-$SaleDto = [System.DateTimeOffset]::Parse($SaleTimeIso)
+# 若未显式写时区偏移，默认按北京时间 (+08:00) 解析并自动换算为当前电脑本地时间
+$NormalizedSaleTime = $SaleTimeIso.Trim().Replace("/", "-")
+if ($NormalizedSaleTime -match '^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}$') {
+    $NormalizedSaleTime = $NormalizedSaleTime.Replace(" ", "T") + ":00+08:00"
+} elseif ($NormalizedSaleTime -match '^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$') {
+    $NormalizedSaleTime = $NormalizedSaleTime.Replace(" ", "T") + "+08:00"
+} elseif ($NormalizedSaleTime -match '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$') {
+    $NormalizedSaleTime = $NormalizedSaleTime + "+08:00"
+}
+$SaleDto = [System.DateTimeOffset]::Parse($NormalizedSaleTime)
 $StartDto = $SaleDto.AddMinutes(-$LeadMinutes)
 $LocalStartTime = $StartDto.LocalDateTime
 
