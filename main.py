@@ -1146,6 +1146,63 @@ def extract_order_id(snapshot: ScreenSnapshot) -> Optional[str]:
 # 主自动化控制器
 # =============================================================================
 
+SPEED_PROFILES: Dict[str, Dict[str, float]] = {
+    "conservative": {
+        "poll_interval_seconds": 0.10,
+        "min_click_interval_seconds": 0.25,
+        "after_buy_click_wait": 0.35,
+        "after_date_click_wait": 0.15,
+        "after_sku_confirm_wait": 0.30,
+        "after_attendee_open_wait": 0.25,
+        "after_attendee_pick_wait": 0.15,
+        "after_back_click_wait": 0.45,
+    },
+    "balanced": {
+        "poll_interval_seconds": 0.03,
+        "min_click_interval_seconds": 0.06,
+        "after_buy_click_wait": 0.18,
+        "after_date_click_wait": 0.05,
+        "after_sku_confirm_wait": 0.15,
+        "after_attendee_open_wait": 0.08,
+        "after_attendee_pick_wait": 0.05,
+        "after_back_click_wait": 0.22,
+    },
+    "turbo": {
+        "poll_interval_seconds": 0.015,
+        "min_click_interval_seconds": 0.03,
+        "after_buy_click_wait": 0.10,
+        "after_date_click_wait": 0.02,
+        "after_sku_confirm_wait": 0.08,
+        "after_attendee_open_wait": 0.05,
+        "after_attendee_pick_wait": 0.02,
+        "after_back_click_wait": 0.12,
+    },
+}
+
+
+def resolve_speed_settings(cfg: Dict[str, Any]) -> Tuple[str, Dict[str, float]]:
+    """解析 speed.profile 档位与 speed.custom 自定义覆盖值（兼容旧版配置字段）。"""
+    speed_cfg = cfg.get("speed", {}) or {}
+    profile = str(speed_cfg.get("profile", "balanced")).strip().lower()
+    if profile not in SPEED_PROFILES:
+        profile = "balanced"
+    resolved = dict(SPEED_PROFILES[profile])
+
+    # 兼容旧版顶层配置项（若用户未在 speed.custom 中指定）
+    if "poll_interval_seconds" in cfg.get("event", {}):
+        resolved["poll_interval_seconds"] = float(cfg["event"]["poll_interval_seconds"])
+    if "min_click_interval_seconds" in cfg.get("safety", {}):
+        resolved["min_click_interval_seconds"] = float(cfg["safety"]["min_click_interval_seconds"])
+
+    custom = speed_cfg.get("custom", {}) or {}
+    for key in list(resolved.keys()):
+        val = custom.get(key)
+        if val is not None:
+            resolved[key] = max(0.0, float(val))
+
+    return profile, resolved
+
+
 class XiaomangTicketBot:
     def __init__(self, cfg: Dict[str, Any], dry_run: bool, logger: logging.Logger) -> None:
         self.cfg = cfg
@@ -1155,17 +1212,26 @@ class XiaomangTicketBot:
         self.min_conf = float(cfg.get("ocr", {}).get("min_confidence", 0.65))
         self.sale_time = parse_sale_time(cfg["event"]["sale_start_time"])
         self.pre_poll_seconds = float(cfg["event"].get("pre_poll_seconds", 5))
-        self.poll_interval = float(cfg["event"].get("poll_interval_seconds", 0.25))
+        self.speed_profile, self.timings = resolve_speed_settings(cfg)
+        self.poll_interval = self.timings["poll_interval_seconds"]
         self.step_timeout = float(cfg["event"].get("step_timeout_seconds", 12.0))
 
         self.notifier = Notifier(cfg, logger)
         self.stop_monitor = EmergencyStopMonitor(cfg.get("safety", {}), logger)
         self.inspector = ScreenInspector(cfg, logger)
         self.clicker = SafeClicker(cfg, dry_run, self.stop_monitor, self.screenshot_dir, logger)
+        self.clicker.min_interval = self.timings["min_click_interval_seconds"]
         state_path = APP_DIR / cfg.get("safety", {}).get("state_file", "state/order_state.json")
         self.state_store = OrderStateStore(state_path, logger)
         self._last_wx_check_ts = 0.0
         self._cached_win: Optional[WindowInfo] = None
+        self.logger.info(
+            "速度档位: %s (poll=%.3fs, min_click=%.3fs, buy_wait=%.2fs)",
+            self.speed_profile,
+            self.timings["poll_interval_seconds"],
+            self.timings["min_click_interval_seconds"],
+            self.timings["after_buy_click_wait"],
+        )
 
     # -------------------------------------------------------------------------
     # 时钟检查
@@ -1451,8 +1517,8 @@ class XiaomangTicketBot:
         allow_fallback_session = bool(
             self.cfg.get("orders", {}).get("allow_fallback_default_session", ignore_price)
         )
-        # 稍等 0.18s 让弹窗滑出动画到位
-        time.sleep(0.18)
+        # 等待选票弹窗滑出动画到位（由 speed.profile / custom.after_buy_click_wait 控制）
+        time.sleep(self.timings["after_buy_click_wait"])
         sku_start = time.monotonic()
         sku_deadline = sku_start + self.step_timeout
         date_selected = False
@@ -1498,7 +1564,7 @@ class XiaomangTicketBot:
                         )
                     else:
                         self.clicker.click_element(snap, date_el, action=f"select_date_{date_str}")
-                        time.sleep(0.05)
+                        time.sleep(self.timings["after_date_click_wait"])
                     date_selected = True
                     continue
                 # 兜底：若 1.2 秒内未匹配到日期词条，直接按弹窗当前默认场次抢票，避免错过机会
@@ -1562,7 +1628,7 @@ class XiaomangTicketBot:
                         offset_y=int(confirm_cfg.get("offset_y", 0)),
                     )
                     confirm_clicks += 1
-                    time.sleep(0.15)
+                    time.sleep(self.timings["after_sku_confirm_wait"])
                     # 闭环检查：如果点完“立即购买”后弹窗仍在且目标日期未高亮，自动补点一次日期防漏选
                     after_snap = self._refresh_window_and_snapshot()
                     if find_any_keyword_in_snapshot(after_snap, ["演出场次", "购买数量"], min_confidence=0.6):
@@ -1619,9 +1685,9 @@ class XiaomangTicketBot:
                 if add_btn and attendee_name:
                     self.logger.info("确认订单页尚未勾选观演人，自动点击“添加观演人”选择 '%s'...", attendee_name)
                     self.clicker.click_element(snap, add_btn, action=f"open_attendee_picker_{date_str}")
-                    time.sleep(0.08)
+                    time.sleep(self.timings["after_attendee_open_wait"])
                     if self._select_saved_attendee(attendee_name, date_str):
-                        time.sleep(0.08)
+                        time.sleep(self.timings["after_attendee_open_wait"])
                         continue
                     raise SafetyStopError(
                         f"在常用观演人页面未能选中 '{attendee_name}' 并确认，请人工处理。"
@@ -1756,7 +1822,7 @@ class XiaomangTicketBot:
                 if person_el:
                     self.clicker.click_element(snap, person_el, action=f"pick_attendee_{date_str}")
                     picked = True
-                    time.sleep(0.05)
+                    time.sleep(self.timings["after_attendee_pick_wait"])
                     continue
             else:
                 confirm_el = find_matching_element(
@@ -1841,7 +1907,7 @@ class XiaomangTicketBot:
                     self.logger.warning("未识别到左上角返回按钮，停止继续尝试第二笔。")
                     return False
 
-            time.sleep(0.22)
+            time.sleep(self.timings["after_back_click_wait"])
 
         # 点击返回后再做一次确认
         snap = self._refresh_window_and_snapshot()
@@ -2270,14 +2336,23 @@ def run_setup_wizard(config_path: Path, cfg: Dict[str, Any], logger: logging.Log
             for t in targets:
                 t["price_keywords"] = price_kws
 
+    cur_profile = cfg.get("speed", {}).get("profile", "balanced")
+    print("6. 速度档位选择：")
+    print("   - conservative (稳健): 适合网络偏慢/首次测试，留足页面加载时间")
+    print("   - balanced     (标准): 默认推荐，速度与稳定性兼顾（约 2~3 秒）")
+    print("   - turbo        (极速): 极限压缩等待（约 1.2~1.8 秒）；务必先在小芒“抢票攻略”里预选好观演人且使用稳定高速网络！")
+    raw_profile = input(f"   请选择速度档位 (conservative / balanced / turbo) [{cur_profile}]: ").strip().lower()
+    new_profile = raw_profile if raw_profile in SPEED_PROFILES else cur_profile
+
     if len(targets) > 1:
-        multi_ans = input("6. 第一张锁单后，是否自动点左上角 < 返回继续抢下一张？(Y/n) [Y]: ").strip().lower()
+        multi_ans = input("7. 第一张锁单后，是否自动点左上角 < 返回继续抢下一张？(Y/n) [Y]: ").strip().lower()
         continue_multi = multi_ans != "n"
     else:
         continue_multi = False
 
     cfg["event"]["name"] = new_name
     cfg["event"]["sale_start_time"] = new_time
+    cfg.setdefault("speed", {})["profile"] = new_profile
     cfg["orders"]["targets"] = targets
     cfg["orders"]["ignore_price_tier"] = ignore_price
     cfg["orders"]["allow_fallback_default_session"] = True
