@@ -11,12 +11,41 @@ event:
   timezone: "Asia/Shanghai"
   # 开售前提前多少秒进入高频轮询（17:59:55 开始）
   pre_poll_seconds: 5
-  # 高频轮询间隔（秒）
-  poll_interval_seconds: 0.03
   # 单个状态步骤最长等待时间（秒）
   step_timeout_seconds: 12.0
   # 开售后若超过此秒数仍未出现可买按钮，自动在小程序内轻下拉刷新一次（最多 2 次，设为 0 关闭）
   auto_refresh_after_sale_seconds: 1.2
+
+# =============================================================================
+# 速度档位与耗时微调（三档预设 + 可自定义覆盖）
+# =============================================================================
+# 可选档位 (profile):
+#   - conservative (稳健模式): 适合网络较慢、电脑配置一般或首次测试，留足动画与加载时间，最不易点空
+#   - balanced     (标准模式): 默认推荐，兼顾速度与稳定性，单笔约 2~3 秒
+#   - turbo        (极速模式): 压榨纯前台 UI 自动化极限（单笔理论约 1.2~1.8 秒）
+#
+# 【开启 turbo 极速模式前，必须提前做好以下 5 项准备】：
+#   1. 务必提前在小芒“抢票攻略 / 常用观演人”里预选好默认观演人，省掉“添加观演人 -> 勾选 -> 确认”3 次跳转；
+#   2. 电脑尽量接有线网或高速低延迟 Wi-Fi，避免页面白屏加载慢导致点空；
+#   3. 关闭后台占 CPU/磁盘的大型软件，确保 Windows UIA 读取和鼠标响应无卡顿；
+#   4. 正式开售前务必先跑一次安全模拟自检，确认日志里显示“页面识别方式: uia”（而非较慢的 ocr）；
+#   5. 极速模式只压缩程序自身等待，不会也不能绕过验证码/风控，遇到人机验证仍会立刻停手。
+speed:
+  profile: "balanced"
+  # 精细微调项（保持 null 即自动采用上方 profile 预设；填入具体秒数可单独覆盖）
+  # 各档位内置参考值（秒）：
+  #   conservative: poll=0.10,  min_click=0.25, buy=0.35, date=0.15, confirm=0.30, att_open=0.25, att_pick=0.15, back=0.45
+  #   balanced:     poll=0.03,  min_click=0.06, buy=0.18, date=0.05, confirm=0.15, att_open=0.08, att_pick=0.05, back=0.22
+  #   turbo:        poll=0.015, min_click=0.03, buy=0.10, date=0.02, confirm=0.08, att_open=0.05, att_pick=0.02, back=0.12
+  custom:
+    poll_interval_seconds: null         # 高频轮询间隔（秒）
+    min_click_interval_seconds: null    # 两次点击之间的最小安全间隔（秒）
+    after_buy_click_wait: null          # 点“立即购买”后等待选票弹窗滑出的时间（秒）
+    after_date_click_wait: null         # 点选日期后的短暂等待（秒）
+    after_sku_confirm_wait: null        # 点弹窗底部“立即购买”后等待进入确认订单页的时间（秒）
+    after_attendee_open_wait: null      # 点“添加观演人”后等待观演人列表加载的时间（秒）
+    after_attendee_pick_wait: null      # 勾选观演人姓名后的短暂等待（秒）
+    after_back_click_wait: null         # 第一笔锁单后点左上角 < 返回活动页的等待时间（秒）
 
 orders:
   # 订单模式:
@@ -254,9 +283,7 @@ safety:
   mouse_corner_failsafe: true
   # 保持系统唤醒（防止休眠/息屏，但不负责解锁已锁屏幕）
   keep_awake: true
-  # 两次自动点击之间的最小安全间隔（秒）
-  min_click_interval_seconds: 0.06
-  # 订单状态持久化文件（防同一日期重复下单）
+  # 订单状态持久化文件（防同一日期重复下单；点击间隔已统一由上方 speed.profile / speed.custom 控制）
   state_file: "state/order_state.json"
 
 pre_checks:
