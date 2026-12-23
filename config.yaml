@@ -1,0 +1,299 @@
+# =============================================================================
+# 田问 · 小芒抢票工具 - 配置文件
+# 建议直接双击 run_now.bat 选 [1] 通过中文向导修改，无需手改此文件
+# =============================================================================
+
+event:
+  name: "请改为你的活动名称"
+  venue: ""
+  # 严格使用带时区的 ISO-8601 绝对时间（北京时间 UTC+8），程序内部会自动换算，不受电脑本地时区影响
+  sale_start_time: "2027-01-01T18:00:00+08:00"
+  timezone: "Asia/Shanghai"
+  # 开售前提前多少秒进入高频轮询（17:59:55 开始）
+  pre_poll_seconds: 5
+  # 高频轮询间隔（秒）
+  poll_interval_seconds: 0.03
+  # 单个状态步骤最长等待时间（秒）
+  step_timeout_seconds: 12.0
+  # 开售后若超过此秒数仍未出现可买按钮，自动在小程序内轻下拉刷新一次（最多 2 次，设为 0 关闭）
+  auto_refresh_after_sale_seconds: 1.2
+
+orders:
+  # 订单模式:
+  # - serial (推荐): 先完成第 1 笔（2026-12-26）到达待支付页；若 allow_continue_after_first_unpaid=true
+  #   则尝试返回活动页抢第 2 笔（2026-12-27）；若平台提示存在未支付订单限制则立即停止并保留第 1 笔待支付页。
+  # - parallel: 仅当你明确希望在第一笔待支付后不等待人工付款就立刻继续尝试第二笔（或配合多窗口/备机策略）时使用，
+  #   详见 README.md 中的区别说明。
+  order_mode: "serial"
+  # 当第 1 笔进入待支付后，是否尝试返回继续下第 2 笔（若平台不支持同账号多笔待支付，建议设为 false 或依赖自动限制检测）
+  continue_second_order_if_allowed: true
+  # 是否忽略价格档位校验（true = 不管价格档位，选完日期直接抢）
+  ignore_price_tier: true
+  # 演出场次模糊兜底：若 1.2 秒内未匹配到具体日期词条，直接按弹窗默认场次下单，确保至少有票
+  allow_fallback_default_session: true
+  # 预设观演人姓名（需提前在小芒小程序“常用观演人”里保存好，留空则不自动勾选）
+  attendee_name: ""
+  # 每张票档与数量（按顺序执行，幂等去重，同一日期绝不重复提交）
+  targets:
+    - date: "2026-12-26"
+      date_keywords:
+        - "2026.12.26"
+        - "2026-12-26"
+        - "12月26日"
+        - "12.26"
+        - "12-26"
+        - "12/26"
+        - "26日"
+        - "周六"
+        - "DAY1"
+        - "第一天"
+        - "26"
+      price_keywords:
+        - "¥108"
+        - "￥108"
+        - "108元"
+        - "108"
+      quantity: 1
+    - date: "2026-12-27"
+      date_keywords:
+        - "2026.12.27"
+        - "2026-12-27"
+        - "12月27日"
+        - "12.27"
+        - "12-27"
+        - "12/27"
+        - "27日"
+        - "周日"
+        - "DAY2"
+        - "第二天"
+        - "27"
+      price_keywords:
+        - "¥108"
+        - "￥108"
+        - "108元"
+        - "108"
+      quantity: 1
+
+window:
+  # 微信主进程或小程序进程名称（满足其一即认为微信在线）
+  wechat_process_names:
+    - "WeChat.exe"
+    - "Weixin.exe"
+    - "WeChatAppEx.exe"
+  # 目标小程序窗口标题关键词（支持正则或子串，先用 --calibrate 查看实际窗口标题）
+  title_keywords:
+    - "小芒"
+    - "小芒电商"
+  # 可选：限定窗口类名（留空表示不限制，微信独立小程序窗口通常为 Chrome_WidgetWin_0）
+  class_name_filter: ""
+  # 是否优先尝试 Windows UI Automation (pywinauto) 读取控件树，失败时自动回退到 OCR
+  prefer_uia: true
+  # 裁剪区域（相对目标窗口的归一化比例 [left, top, right, bottom]，范围 0.0~1.0）
+  # 可排除顶部标题栏和无关区域，提升 OCR 速度和准确率
+  crop_ratio: [0.0, 0.05, 1.0, 1.0]
+  # 启动/点击前是否将目标窗口置于前台（不改变窗口大小，不关闭窗口）
+  bring_to_front: true
+  # 进入开售高频轮询前，临时将小芒窗口置顶（防止挂机期间被其他软件弹窗遮挡，结束后自动恢复）
+  topmost_during_poll: true
+
+ocr:
+  # 可选: "rapidocr" (默认推荐，无需安装 PaddlePaddle) 或 "paddleocr"
+  engine: "rapidocr"
+  # 最低置信度阈值，低于此值视为识别不确定，宁可停止告警也不盲点
+  min_confidence: 0.65
+  # 图像放大倍数（小程序字体较小时设为 1.5 或 2.0 可显著提升 OCR 识别率）
+  upscale_factor: 1.5
+
+# 页面元素关键词与点击偏移配置（运行 --calibrate 后按实际页面微调）
+ui_elements:
+  # 活动页身份校验关键词（至少匹配 min_match_count 个）
+  page_identity:
+    keywords:
+      - "2026上海动漫文化博览会"
+      - "上海动漫文化博览会"
+      - "国家会展中心"
+      - "预约抢票"
+      - "去设置"
+      - "108"
+    min_match_count: 2
+
+  # 可购买按钮（开售后出现）
+  buy_button:
+    keywords:
+      - "立即购买"
+      - "立即抢购"
+      - "立即抢票"
+      - "立即购票"
+      - "马上抢"
+      - "去抢票"
+      - "购买"
+      - "抢票"
+    # 如果按钮文字包含以下词，说明尚未开售或已缺货，必须忽略
+    exclude_keywords:
+      - "预约抢票"
+      - "已预约"
+      - "去设置"
+      - "即将开售"
+      - "暂未开售"
+      - "已售罄"
+      - "缺货"
+      - "缺货登记"
+      - "提交缺货登记"
+    # 按钮通常位于窗口下半部分，可限制搜索区域 [left, top, right, bottom] 相对裁剪后图像
+    region_ratio: [0.0, 0.70, 1.0, 1.0]
+    offset_x: 0
+    offset_y: 0
+
+  # 选日期/票档弹窗区域限制（排除顶部活动标题里的 "12.26~12.27" 和 "¥108"）
+  sku_panel_region_ratio: [0.0, 0.30, 1.0, 0.92]
+
+  # 选完日期/票档后的确认/下一步/立即购买按钮（弹窗底部居中，排除背景右侧按钮）
+  confirm_sku_button:
+    keywords:
+      - "确定"
+      - "确认"
+      - "下一步"
+      - "立即购买"
+      - "去结算"
+    region_ratio: [0.20, 0.75, 0.65, 0.96]
+    offset_x: 0
+    offset_y: 0
+
+  # 确认订单页的提交订单按钮（绝不包含“支付/付款”类按钮）
+  submit_order_button:
+    keywords:
+      - "提交订单"
+      - "确认订单"
+      - "去支付"
+    exclude_keywords:
+      - "立即支付"
+      - "确认支付"
+      - "微信支付"
+      - "付款"
+    region_ratio: [0.0, 0.75, 1.0, 1.0]
+    offset_x: 0
+    offset_y: 0
+
+  # 实名购票人信息缺失提示（注意：小芒确认订单页右侧始终有“添加观演人”按钮，不能把该按钮当成缺失）
+  realname_missing_keywords:
+    - "请添加实名"
+    - "暂无观演人"
+    - "完善实名信息"
+
+  # 数量核对关键词（用于在提交前验证数量确实为 1）
+  quantity_one_patterns:
+    - "x1"
+    - "×1"
+    - "1张"
+    - "共1件"
+    - "数量1"
+
+  # 待支付/锁单支付页面检测关键词（一旦匹配，立刻停止，绝不点击支付）
+  payment_page_keywords:
+    - "订单已为您锁定"
+    - "继续支付"
+    - "完善下单信息"
+    - "待支付"
+    - "待付款"
+    - "剩余支付时间"
+    - "确认支付"
+    - "微信支付"
+    - "立即支付"
+    - "收银台"
+    - "支付订单"
+
+  # 平台限制多笔待支付订单的提示关键词（不要写宽泛的“限购”，避免误匹配详情页的“限购数量”）
+  unpaid_limit_keywords:
+    - "未支付订单"
+    - "待支付订单"
+    - "存在未付款"
+    - "请先完成支付"
+    - "订单上限"
+    - "超出限购"
+
+  # 异常阻断关键词（验证码、登录失效、风控等，一旦出现立刻停止并告警）
+  anomaly_keywords:
+    captcha:
+      - "验证码"
+      - "安全验证"
+      - "滑动"
+      - "滑块"
+      - "拼图"
+      - "点击验证"
+      - "人机验证"
+      - "图形验证"
+    auth_expired:
+      - "请先登录"
+      - "登录失效"
+      - "重新登录"
+      - "微信授权登录"
+      - "账号已退出"
+      - "扫码登录"
+    sold_out:
+      - "已售罄"
+      - "已抢光"
+      - "暂无余票"
+      - "库存不足"
+
+  # 返回上一页按钮（第一笔进入待支付/锁单页后，点击左上角 < 返回活动页继续买第二笔）
+  back_button:
+    keywords:
+      - "<"
+      - "返回"
+    # 根据 --calibrate 实测结果，左上角 < 退出/返回按钮位于窗口相对坐标 [0.070, 0.015]
+    fallback_relative_pos: [0.070, 0.015]
+    offset_x: 0
+    offset_y: 0
+
+safety:
+  # 一键紧急停止热键（后台轮询，无需管理员权限）: 支持 "F12", "ESC", "CTRL+SHIFT+Q"
+  emergency_stop_hotkey: "F12"
+  # 紧急停止文件：在程序目录创建此空文件也会立即停止
+  emergency_stop_file: "STOP"
+  # 鼠标移到屏幕左上角 (<=5, <=5) 时立即触发紧急停止
+  mouse_corner_failsafe: true
+  # 保持系统唤醒（防止休眠/息屏，但不负责解锁已锁屏幕）
+  keep_awake: true
+  # 两次自动点击之间的最小安全间隔（秒）
+  min_click_interval_seconds: 0.06
+  # 订单状态持久化文件（防同一日期重复下单）
+  state_file: "state/order_state.json"
+
+pre_checks:
+  # 开售前检查时间点（距离开售的分钟数）
+  check_minutes_before: [10, 1]
+  # 是否启用 NTP 网络校时检查（允许最大偏差秒数）
+  ntp_check_enabled: true
+  ntp_servers:
+    - "ntp.aliyun.com"
+    - "time.windows.com"
+    - "pool.ntp.org"
+  max_clock_drift_seconds: 3.0
+
+notifications:
+  # 蜂鸣声告警
+  beep_enabled: true
+  # Windows 弹窗告警（非阻塞，不抢占待支付页面焦点）
+  popup_enabled: true
+  # 可选 Webhook（支持企业微信/钉钉/飞书/Discord/自定义 JSON POST）
+  webhook:
+    enabled: false
+    url: ""
+    timeout_seconds: 5
+  # 可选邮件告警（SMTP，建议用环境变量 XIAOMANG_SMTP_PASS 提供密码，不要把密码明文写进配置文件）
+  email:
+    enabled: false
+    smtp_host: "smtp.example.com"
+    smtp_port: 465
+    use_ssl: true
+    username: ""
+    password_env: "XIAOMANG_SMTP_PASS"
+    from_addr: ""
+    to_addrs: []
+
+logging:
+  log_dir: "logs"
+  screenshot_dir: "screenshots"
+  level: "INFO"
+  # 每次关键步骤都保存截图用于审计和排错
+  save_step_screenshots: true
