@@ -129,12 +129,14 @@ def now_local() -> datetime:
     return datetime.now().astimezone()
 
 
-def parse_sale_time(iso_str: str) -> datetime:
-    dt = datetime.fromisoformat(iso_str)
+def parse_sale_time(raw_str: str) -> datetime:
+    """解析开售时间：直接写北京时间（如 '2027-01-01 18:00:00' 或 '2027-01-01 18:00'）默认按 Asia/Shanghai (UTC+8) 处理。"""
+    s = str(raw_str).strip().replace("/", "-")
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}", s):
+        s = s + ":00"
+    dt = datetime.fromisoformat(s)
     if dt.tzinfo is None:
-        raise ValueError(
-            f"sale_start_time 必须包含明确时区偏移（例如 +08:00），当前值: {iso_str}"
-        )
+        return dt.replace(tzinfo=BJ_TZ)
     return dt.astimezone(BJ_TZ)
 
 
@@ -2205,15 +2207,9 @@ def run_calibrate(cfg: Dict[str, Any], logger: logging.Logger) -> int:
 # =============================================================================
 
 def normalize_sale_time_input(raw: str) -> str:
-    s = raw.strip().replace("/", "-")
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}", s):
-        s = s.replace(" ", "T") + ":00+08:00"
-    elif re.fullmatch(r"\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}", s):
-        s = s.replace(" ", "T") + "+08:00"
-    elif re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", s):
-        s = s + "+08:00"
-    parse_sale_time(s)  # 校验格式合法
-    return s
+    """将用户输入格式化为简洁的北京时间字符串 'YYYY-MM-DD HH:MM:SS'。"""
+    dt = parse_sale_time(raw)
+    return dt.astimezone(BJ_TZ).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def build_session_target(raw_session: str, price_kws: List[str]) -> Dict[str, Any]:
@@ -2294,18 +2290,18 @@ def run_setup_wizard(config_path: Path, cfg: Dict[str, Any], logger: logging.Log
     cur_name = cfg.get("event", {}).get("name", "")
     new_name = input(f"1. 活动名称（用于页面校验） [{cur_name}]: ").strip() or cur_name
 
-    cur_time = cfg.get("event", {}).get("sale_start_time", "2027-01-01T18:00:00+08:00")
+    cur_time = normalize_sale_time_input(cfg.get("event", {}).get("sale_start_time", "2027-01-01 18:00:00"))
     while True:
         raw_time = input(
-            f"2. 开售时间（北京时间 YYYY-MM-DD HH:MM:SS，自动按 +08:00 换算） [{cur_time}]: "
+            f"2. 开售时间（直接输入北京时间，如 2027-01-10 18:00:00） [{cur_time}]: "
         ).strip()
         try:
             new_time = normalize_sale_time_input(raw_time) if raw_time else cur_time
             dt = parse_sale_time(new_time)
-            print(f"   -> 已换算: {format_dual_time(dt)}")
+            print(f"   -> 已确认北京时间并自动换算本机时间: {format_dual_time(dt)}")
             break
         except Exception as exc:
-            print(f"   [格式有误] {exc}，请按例如 2027-01-10 18:00:00 输入。")
+            print(f"   [格式有误] {exc}，请直接输入北京时间，例如 2027-01-10 18:00:00")
 
     cur_sessions = ", ".join(t.get("date_keywords", [t.get("date", "")])[0] for t in cfg.get("orders", {}).get("targets", []))
     raw_sessions = input(
