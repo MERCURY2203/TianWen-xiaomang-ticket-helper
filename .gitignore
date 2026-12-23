@@ -1,0 +1,25 @@
+# Python & 虚拟环境
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# 运行时产生的个人日志、截图与订单状态（严禁上传到 GitHub，防止泄露隐私）
+logs/
+screenshots/
+state/
+*.log
+*.png
+*.jpg
+STOP
+
+# 临时测试配置
+config_test_*.yaml
+*.local.yaml
+
+# 系统与编辑器文件
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
